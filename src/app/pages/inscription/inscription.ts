@@ -1,11 +1,15 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Component, OnInit, computed, inject, input, signal } from '@angular/core';
+import {
+  FormControl,
+  FormGroup,
+  ReactiveFormsModule,
+  Validators,
+} from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Cours } from '../../donnees/cours';
-import { Catalogue } from '../../services/catalogue';
 import { Session } from '../../services/session';
-import { nomComplet } from '../../validators/nom-complet';
+import { Catalogue } from '../../services/catalogue';
 import { Inscriptions } from '../../services/inscriptions';
+import { nomComplet } from '../../validators/nom-complet';
 
 @Component({
   selector: 'app-inscription',
@@ -15,37 +19,70 @@ import { Inscriptions } from '../../services/inscriptions';
 })
 export class Inscription implements OnInit {
   private session = inject(Session);
-  private catalogue = inject(Catalogue);
+  catalogue = inject(Catalogue);
   inscriptions = inject(Inscriptions);
 
-  @Input() id = '';
-  confirmation = '';
+  id = input.required<string>();
+  cours = computed(() => this.catalogue.trouver(Number(this.id())));
+
+  confirmation = signal('');
+  envoiEnCours = signal(false);
+  erreur = signal('');
 
   form = new FormGroup({
-    nom: new FormControl('', [Validators.required, nomComplet]),
-    email: new FormControl('', [Validators.required, Validators.email]),
-    telephone: new FormControl('', [Validators.pattern(/^[0-9]{8}$/)]),
-    niveau: new FormControl('', [Validators.required]),
-    motivation: new FormControl('', [Validators.required, Validators.minLength(20)]),
-    conditions: new FormControl(false, [Validators.requiredTrue]),
+    nom: new FormControl('', [
+      Validators.required,
+      nomComplet,
+    ]),
+    email: new FormControl('', [
+      Validators.required,
+      Validators.email,
+    ]),
+    telephone: new FormControl('', [
+      Validators.pattern(/^[0-9]{8}$/),
+    ]),
+    niveau: new FormControl('', [
+      Validators.required,
+    ]),
+    motivation: new FormControl('', [
+      Validators.required,
+      Validators.minLength(20),
+    ]),
+    conditions: new FormControl(false, [
+      Validators.requiredTrue,
+    ]),
   });
 
-  get cours(): Cours | undefined { return this.catalogue.trouver(Number(this.id)); }
-  
   ngOnInit() {
     this.form.patchValue({ nom: this.session.nom() });
   }
 
-  get nom() { return this.form.controls.nom; }
-  get email() { return this.form.controls.email; }
-  get telephone() { return this.form.controls.telephone; }
-  get niveau() { return this.form.controls.niveau; }
-  get motivation() { return this.form.controls.motivation; }
-  get conditions() { return this.form.controls.conditions; }
-  
-  
+  get nom() {
+    return this.form.controls.nom;
+  }
+
+  get email() {
+    return this.form.controls.email;
+  }
+
+  get telephone() {
+    return this.form.controls.telephone;
+  }
+
+  get niveau() {
+    return this.form.controls.niveau;
+  }
+
+  get motivation() {
+    return this.form.controls.motivation;
+  }
+
+  get conditions() {
+    return this.form.controls.conditions;
+  }
+
   envoyer() {
-    const cours = this.cours;
+    const cours = this.cours();
 
     if (this.form.invalid || !cours) {
       this.form.markAllAsTouched();
@@ -53,17 +90,27 @@ export class Inscription implements OnInit {
     }
 
     const v = this.form.getRawValue();
+    this.envoiEnCours.set(true);
+    this.erreur.set('');
 
     this.inscriptions.ajouter({
       coursId: cours.id,
       nom: v.nom ?? '',
       email: v.email ?? '',
       niveau: v.niveau ?? '',
-      date: new Date(),
+      date: new Date().toISOString(),
+    }).subscribe({
+      next: () => {
+        this.confirmation.set(
+          `Merci ${v.nom} ! Votre inscription à « ${cours.titre} » est enregistrée.`
+        );
+        this.form.reset();
+        this.envoiEnCours.set(false);
+      },
+      error: () => {
+        this.erreur.set("L'inscription a échoué. Réessayez dans un instant.");
+        this.envoiEnCours.set(false);
+      },
     });
-
-    this.confirmation = `Merci ${v.nom} ! Votre inscription à « ${cours.titre} » est enregistrée.`;
-
-    this.form.reset();
   }
 }
